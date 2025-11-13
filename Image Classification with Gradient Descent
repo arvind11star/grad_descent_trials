@@ -1,0 +1,1354 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import tensorflow as tf
+from tensorflow.keras.datasets import fashion_mnist
+
+(train_images, train_labels), (test_images, test_labels) = fashion_mnist.load_data()
+
+# Load the Fashion MNIST dataset
+(train_images, train_labels), (test_images, test_labels) = fashion_mnist.load_data()
+
+# Normalize image pixel values to be between 0 and 1
+train_images = train_images / 255.0
+test_images = test_images / 255.0
+
+print(f"Original train_images shape: {train_images.shape}")
+print(f"Original train_labels shape: {train_labels.shape}")
+print(f"Original test_images shape: {test_images.shape}")
+print(f"Original test_labels shape: {test_labels.shape}")
+
+# --- Process Training Data ---
+# 1. Flatten train_images
+# Each image (28, 28) becomes a 1D array of 28 * 28 = 784 pixels
+train_images_flat = train_images.reshape(train_images.shape[0], -1)
+print(f"\nShape of flattened train_images: {train_images_flat.shape}")
+
+# 2. Reshape train_labels to be a column vector
+train_labels_reshaped = train_labels.reshape(-1, 1)
+print(f"Shape of reshaped train_labels: {train_labels_reshaped.shape}")
+
+# 3. Concatenate flattened images and reshaped labels
+# We concatenate along axis=1 (columns)
+combined_train_data = np.concatenate((train_images_flat, train_labels_reshaped), axis=1)
+print(f"Shape of combined_train_data: {combined_train_data.shape}")
+print(f"First 5 rows of combined_train_data (image pixels + label):")
+print(combined_train_data[:5, 780:]) # Showing the last few pixels and the label
+
+# --- Process Testing Data (same steps) ---
+test_images_flat = test_images.reshape(test_images.shape[0], -1)
+test_labels_reshaped = test_labels.reshape(-1, 1)
+combined_test_data = np.concatenate((test_images_flat, test_labels_reshaped), axis=1)
+print(f"\nShape of combined_test_data: {combined_test_data.shape}")
+print(f"First 5 rows of combined_test_data (image pixels + label):")
+print(combined_test_data[:5, 780:]) # Showing the last few pixels and the label
+test_images = test_images/255
+train_images = train_images/255
+test_images = test_images.reshape(-1, 28*28)
+train_images = train_images.reshape(-1, 28*28)
+# Activation Function
+def ReLu(x):
+    return np.maximum(x,0)
+    
+# Derivative of Activation function
+def relu_derivative(x):
+    return (x > 0).astype(int)
+
+def softmax(x):
+    c = np.max(x, axis = -1, keepdims = True)
+    exp_x = np.exp(x - c)
+    return exp_x/np.sum(exp_x, axis = -1, keepdims = True)
+
+    
+num_features = train_images_flat.shape[1]
+# Define sizes of input, output and hidden layers
+
+num_hidden = 3
+hidden_size_1 = 1024
+hidden_size_2 = 512
+hidden_size_3 = 256
+output_size = 10
+weight_ip_h1 = 0.02 * np.random.random((num_features, hidden_size_1)) - 0.01
+weight_h1_h2 = 0.02 * np.random.random((hidden_size_1, hidden_size_2)) - 0.01
+weight_h2_h3 = 0.02*np.random.random((hidden_size_2, hidden_size_3)) - 0.01
+weight_h3_op = 0.02 * np.random.random((hidden_size_3, output_size)) - 0.01
+
+biases_h1 = np.zeros((1, hidden_size_1))
+biases_h2 = np.zeros((1, hidden_size_2))
+biases_h3 = np.zeros((1, hidden_size_3))
+biases_op = np.zeros((1, output_size))
+from tensorflow.keras.utils import to_categorical
+categorical_train_labels = to_categorical(train_labels)
+categorical_test_labels = to_categorical(test_labels)
+J = 0
+def loss_function(categorical_train_labels, final):
+    J = 0
+    for i in range(len(final)):
+        t = list(categorical_train_labels[i]).index(1)
+        J -= np.log(final[i][t])-1
+    return J
+# Hyperparameters
+epochs = 5
+learning_rate = 0.001
+permutation = np.random.permutation(train_images_flat.shape[0])
+train_images_shuffled = train_images_flat[permutation]
+train_labels_shuffled = categorical_train_labels[permutation]
+len(train_images_shuffled)
+# The J=0 line outside the function is not needed.
+def loss_function(predictions, true_labels_one_hot): # Standard order: (predictions, true_labels)
+    # Clip predictions to avoid log(0) for numerical stability
+    predictions = np.clip(predictions, 1e-5, 1.0 - 1e-5)
+
+    # Ensure true_labels_one_hot is 2D (batch_size, num_classes)
+    # This is important for single samples (batch_size=1) as train_labels_shuffled[i] will be (10,)
+    if true_labels_one_hot.ndim == 1:
+        true_labels_one_hot = true_labels_one_hot.reshape(1, -1)
+
+    # Categorical Cross-Entropy Loss formula: - sum(true_label * log(prediction))
+    # We average over the batch size (which is 1 for true SGD)
+    loss = -np.sum(true_labels_one_hot * np.log(predictions)) / predictions.shape[0]
+    return loss
+# ... (your existing setup and function definitions) ...
+
+# SGD
+for epoch in range(epochs):
+    permutation = np.random.permutation(train_images_flat.shape[0])
+    train_images_shuffled = train_images_flat[permutation]
+    train_labels_shuffled = categorical_train_labels[permutation] # Ensure this is your one-hot encoded labels
+
+    for i in range(train_images_shuffled.shape[0]):
+        # --- Forward Pass ---
+
+        # 1. Correct slicing for single sample:
+        # Use [i:i+1] to ensure current_image and current_label are (1, num_features) and (1, num_classes) respectively.
+        # This makes them 2D arrays, suitable for np.dot and consistent with batch operations.
+        current_image = train_images_shuffled[i:i+1]
+        current_label = train_labels_shuffled[i:i+1]
+
+        # 2. Consistent Variable Naming:
+        # Use consistent variable names throughout forward and backward pass
+        # (e.g., hidden_layer_1_ip instead of l1_ip)
+        hidden_layer_1_ip = np.dot(current_image, weight_ip_h1) + biases_h1 # Used current_image
+        hidden_layer_1_op = ReLu(hidden_layer_1_ip)
+
+        hidden_layer_2_ip = np.dot(hidden_layer_1_op, weight_h1_h2) + biases_h2
+        hidden_layer_2_op = ReLu(hidden_layer_2_ip)
+
+        output_layer_ip = np.dot(hidden_layer_2_op, weight_h2_op) + biases_op # Used output_layer_ip
+        predictions = softmax(output_layer_ip) # Used predictions
+
+        # 3. Correct `loss_function` call arguments:
+        loss = loss_function(predictions, current_label) # Order is (predictions, true_labels)
+
+        # --- Backpropagation ---
+        # 4. Corrected variable names in backprop to match forward pass
+        dl_output_layer_ip = predictions - current_label # Renamed for clarity
+
+        # Hidden layer 2 to output Weights & Biases
+        # `hidden_layer_2_op.T` will be (hidden_size_2, 1)
+        # `dl_output_layer_ip` will be (1, output_size)
+        d_weight_h2_op = np.dot(hidden_layer_2_op.T, dl_output_layer_ip) # Renamed `d_h2_wp`
+        d_bias_op = np.sum(dl_output_layer_ip, axis=0, keepdims=True) # Renamed `d_bias_l2`
+
+        # Hidden - 2 Input and output
+        d_hidden_layer_2_op = np.dot(dl_output_layer_ip, weight_h2_op.T) # Renamed `d_h2_op`
+        d_hidden_layer_2_ip = d_hidden_layer_2_op * relu_derivative(hidden_layer_2_ip) # Renamed `d_h2_ip`
+
+        # Hidden - 1 to 2 Weights
+        d_weight_h1_h2 = np.dot(hidden_layer_1_op.T, d_hidden_layer_2_ip) # Renamed `d_h1_h2_wp`
+        d_bias_h2 = np.sum(d_hidden_layer_2_ip, axis=0, keepdims=True) # Renamed `d_h1_h2_bias`
+
+        # Hidden layer 1 Input and Output
+        d_hidden_layer_1_op = np.dot(d_hidden_layer_2_ip, weight_h1_h2.T) # Renamed `d_h1_op`
+        d_hidden_layer_1_ip = d_hidden_layer_1_op * relu_derivative(hidden_layer_1_ip) # Renamed `d_h1_ip`
+
+        # Hidden layer 1 weights & biases
+        # 5. Correct `current_image.T` for dot product with (num_features, 1) shape:
+        # `current_image` is (1, num_features), so `current_image.T` is (num_features, 1)
+        d_weight_ip_h1 = np.dot(current_image.T, d_hidden_layer_1_ip) # Renamed `d_h1_w`
+        # 6. Correct sum for bias gradient (maintain dims):
+        d_bias_h1 = np.sum(d_hidden_layer_1_ip, axis=0, keepdims=True) # Renamed `d_h1_b`
+
+        # --- Updates ---
+        weight_ip_h1 -= learning_rate * d_weight_ip_h1
+        weight_h1_h2 -= learning_rate * d_weight_h1_h2
+        weight_h2_op -= learning_rate * d_weight_h2_op
+
+        biases_h1 -= learning_rate * d_bias_h1
+        biases_h2 -= learning_rate * d_bias_h2
+        biases_op -= learning_rate * d_bias_op
+
+    # --- Forward pass on test data ---
+    # 7. Use consistent variable names in test evaluation
+    test_hidden_layer_1_ip = np.dot(test_images_flat, weight_ip_h1) + biases_h1
+    test_hidden_layer_1_op = ReLu(test_hidden_layer_1_ip)
+    test_hidden_layer_2_ip = np.dot(test_hidden_layer_1_op, weight_h1_h2) + biases_h2
+    test_hidden_layer_2_op = ReLu(test_hidden_layer_2_ip)
+    test_output_layer_ip = np.dot(test_hidden_layer_2_op, weight_h2_op) + biases_op
+    
+    # 8. Remove arbitrary scaling: `softmax` output is already correct
+    test_predictions = softmax(test_output_layer_ip) # This was `ans_test`
+
+    test_loss = loss_function(test_predictions, categorical_test_labels) # Use `test_predictions` and `categorical_test_labels`
+    predicted_classes = np.argmax(test_predictions, axis=1)
+    true_classes = np.argmax(categorical_test_labels, axis=1)
+    accuracy = np.mean(predicted_classes == true_classes)
+
+    print(f"Epoch {epoch + 1} - Test Loss: {test_loss:.4f}, Test Accuracy: {accuracy:.4f}")
+# The J=0 line outside the function is not needed.
+def loss_function(predictions, true_labels_one_hot): # Standard order: (predictions, true_labels)
+    # Clip predictions to avoid log(0) for numerical stability
+    predictions = np.clip(predictions, 1e-5, 1.0 - 1e-5)
+
+    # Ensure true_labels_one_hot is 2D (batch_size, num_classes)
+    # This is important for single samples (batch_size=1) as train_labels_shuffled[i] will be (10,)
+    if true_labels_one_hot.ndim == 1:
+        true_labels_one_hot = true_labels_one_hot.reshape(1, -1)
+
+    # Categorical Cross-Entropy Loss formula: - sum(true_label * log(prediction))
+    # We average over the batch size (which is 1 for true SGD)
+    loss = -np.sum(true_labels_one_hot * np.log(predictions)) / predictions.shape[0]
+    return loss
+
+# ... (your existing setup and function definitions) ...
+
+# BGD
+epochs = 15
+for epoch in range(epochs):
+    permutation = np.random.permutation(train_images_flat.shape[0])
+    train_images_shuffled = train_images_flat[permutation]
+    train_labels_shuffled = categorical_train_labels[permutation] # Ensure this is your one-hot encoded labels
+    batch_size = 128
+
+    for i in range(0, train_images_shuffled.shape[0], batch_size):
+        # --- Forward Pass ---
+
+        # 1. Correct slicing for single sample:
+        # Use [i:i+1] to ensure current_image and current_label are (1, num_features) and (1, num_classes) respectively.
+        # This makes them 2D arrays, suitable for np.dot and consistent with batch operations.
+        current_image_batch = train_images_shuffled[i:i+batch_size]
+        current_batch_label = train_labels_shuffled[i:i+batch_size]
+
+        # 2. Consistent Variable Naming:
+        # Use consistent variable names throughout forward and backward pass
+        # (e.g., hidden_layer_1_ip instead of l1_ip)
+        hidden_layer_1_ip = np.dot(current_image_batch, weight_ip_h1) + biases_h1 # Used current_image
+        hidden_layer_1_op = ReLu(hidden_layer_1_ip)
+
+        hidden_layer_2_ip = np.dot(hidden_layer_1_op, weight_h1_h2) + biases_h2
+        hidden_layer_2_op = ReLu(hidden_layer_2_ip)
+
+        hidden_layer_3_ip = np.dot(hidden_layer_2_op, weight_h2_h3)
+        hidden_layer_3_op = ReLu(hidden_layer_3_ip)
+
+        output_layer_ip = np.dot(hidden_layer_3_op, weight_h3_op) + biases_op # Used output_layer_ip
+        predictions = softmax(output_layer_ip) # Used predictions
+
+        # 3. Correct `loss_function` call arguments:
+        loss = loss_function(predictions, current_batch_label) # Order is (predictions, true_labels)
+
+        # --- Backpropagation ---
+        # 4. Corrected variable names in backprop to match forward pass
+        dl_output_layer_ip = predictions - current_batch_label # Renamed for clarity
+
+        # Hidden layer 2 to output Weights & Biases
+        # `hidden_layer_2_op.T` will be (hidden_size_2, 1)
+        # `dl_output_layer_ip` will be (1, output_size)
+        d_weight_h3_op = np.dot(hidden_layer_3_op.T, dl_output_layer_ip) # Renamed `d_h2_wp`
+        d_bias_op = np.sum(dl_output_layer_ip, axis=0, keepdims=True) # Renamed `d_bias_l2`
+
+        # Hidden - 3 Input and output
+        d_hidden_layer_3_op = np.dot(dl_output_layer_ip, weight_h3_op.T)
+        d_hidden_layer_3_ip = d_hidden_layer_3_op*relu_derivative(hidden_layer_3_ip)
+
+        d_weight_h2_h3 = np.dot(hidden_layer_2_op.T, d_hidden_layer_3_ip)
+        d_bias_h3 = np.sum(d_hidden_layer_3_ip, axis = 0, keepdims = True)
+
+        # Hidden - 2 Input and output
+        d_hidden_layer_2_op = np.dot(d_hidden_layer_3_ip, weight_h2_h3.T) # Renamed `d_h2_op`
+        d_hidden_layer_2_ip = d_hidden_layer_2_op * relu_derivative(hidden_layer_2_ip) # Renamed `d_h2_ip`
+
+        # Hidden - 1 to 2 Weights
+        d_weight_h1_h2 = np.dot(hidden_layer_1_op.T, d_hidden_layer_2_ip) # Renamed `d_h1_h2_wp`
+        d_bias_h2 = np.sum(d_hidden_layer_2_ip, axis=0, keepdims=True) # Renamed `d_h1_h2_bias`
+
+        # Hidden layer 1 Input and Output
+        d_hidden_layer_1_op = np.dot(d_hidden_layer_2_ip, weight_h1_h2.T) # Renamed `d_h1_op`
+        d_hidden_layer_1_ip = d_hidden_layer_1_op * relu_derivative(hidden_layer_1_ip) # Renamed `d_h1_ip`
+
+        # Hidden layer 1 weights & biases
+        # 5. Correct `current_image.T` for dot product with (num_features, 1) shape:
+        # `current_image` is (1, num_features), so `current_image.T` is (num_features, 1)
+        d_weight_ip_h1 = np.dot(current_image_batch.T, d_hidden_layer_1_ip) # Renamed `d_h1_w`
+        # 6. Correct sum for bias gradient (maintain dims):
+        d_bias_h1 = np.sum(d_hidden_layer_1_ip, axis=0, keepdims=True) # Renamed `d_h1_b`
+
+        # --- Updates ---
+        weight_ip_h1 -= learning_rate * d_weight_ip_h1
+        weight_h1_h2 -= learning_rate * d_weight_h1_h2
+        weight_h2_h3 -= learning_rate * d_weight_h2_h3
+        weight_h3_op -= learning_rate * d_weight_h3_op
+
+        biases_h1 -= learning_rate * d_bias_h1
+        biases_h2 -= learning_rate * d_bias_h2
+        biases_h3 -= learning_rate * d_bias_h3
+        biases_op -= learning_rate * d_bias_op
+
+    # --- Forward pass on test data ---
+    # 7. Use consistent variable names in test evaluation
+    test_hidden_layer_1_ip = np.dot(test_images_flat, weight_ip_h1) + biases_h1
+    test_hidden_layer_1_op = ReLu(test_hidden_layer_1_ip)
+    test_hidden_layer_2_ip = np.dot(test_hidden_layer_1_op, weight_h1_h2) + biases_h2
+    test_hidden_layer_2_op = ReLu(test_hidden_layer_2_ip)
+    test_hidden_layer_3_ip = np.dot(test_hidden_layer_2_op, weight_h2_h3) + biases_h3 
+    test_hidden_layer_3_op = ReLu(test_hidden_layer_3_ip)
+    test_output_layer_ip = np.dot(test_hidden_layer_3_op, weight_h3_op) + biases_op
+    
+    # 8. Remove arbitrary scaling: `softmax` output is already correct
+    test_predictions = softmax(test_output_layer_ip) # This was `ans_test`
+
+    test_loss = loss_function(test_predictions, categorical_test_labels) # Use `test_predictions` and `categorical_test_labels`
+    predicted_classes = np.argmax(test_predictions, axis=1)
+    true_classes = np.argmax(categorical_test_labels, axis=1)
+    accuracy = np.mean(predicted_classes == true_classes)
+
+    print(f"Epoch {epoch + 1} - Test Loss: {test_loss:.4f}, Test Accuracy: {accuracy:.4f}")
+
+# Nestrov Accelerated GD
+
+epochs = 10
+learning_rate = 0.003
+beta = 0.8
+
+# Initialize weights & biases
+weight_ip_h1 = 0.02 * np.random.random((num_features, hidden_size_1)) - 0.01
+weight_h1_h2 = 0.02 * np.random.random((hidden_size_1, hidden_size_2)) - 0.01
+weight_h2_h3 = 0.02*np.random.random((hidden_size_2, hidden_size_3)) - 0.01
+weight_h3_op = 0.02 * np.random.random((hidden_size_3, output_size)) - 0.01
+
+biases_h1 = np.zeros((1, hidden_size_1))
+biases_h2 = np.zeros((1, hidden_size_2))
+biases_h3 = np.zeros((1, hidden_size_3))
+biases_op = np.zeros((1, output_size))
+
+v_weights_ip_h1 = np.zeros_like(weight_ip_h1)
+v_weights_h1_h2 = np.zeros_like(weight_h1_h2)
+v_weights_h2_h3 = np.zeros_like(weight_h2_h3)
+v_weights_h3_op = np.zeros_like(weight_h3_op)
+
+v_bias_h1 = np.zeros_like(biases_h1)
+v_bias_h2 = np.zeros_like(biases_h2)
+v_bias_h3 = np.zeros_like(biases_h3)
+v_bias_op = np.zeros_like(biases_op)
+
+for epoch in range(epochs):
+    permutation = np.random.permutation(train_images_flat.shape[0])
+    train_images_shuffled = train_images_flat[permutation]
+    train_labels_shuffled = categorical_train_labels[permutation] # Ensure this is your one-hot encoded labels
+    batch_size = 512
+
+    for i in range(0, train_images_shuffled.shape[0], batch_size):
+        # --- Forward Pass ---
+
+        # 1. Correct slicing for single sample:
+        # Use [i:i+1] to ensure current_image and current_label are (1, num_features) and (1, num_classes) respectively.
+        # This makes them 2D arrays, suitable for np.dot and consistent with batch operations.
+        current_image_batch = train_images_shuffled[i:i+batch_size]
+        current_batch_label = train_labels_shuffled[i:i+batch_size]
+
+        # Temporary weights for forward pass and derivative calculation
+        temp_weight_ip_h1 = weight_ip_h1 - beta*v_weights_ip_h1
+        temp_bias_h1 = biases_h1 - beta*v_bias_h1
+
+        temp_weight_h1_h2 = weight_h1_h2 - beta*v_weights_h1_h2
+        temp_bias_h2 = biases_h2 - beta*v_bias_h2
+
+        temp_weight_h2_h3 = weight_h2_h3 - beta*v_weights_h2_h3
+        temp_bias_h3 = biases_h3 - beta*v_bias_h3 
+
+        temp_weight_h3_op = weight_h3_op - beta*v_weights_h3_op
+        temp_bias_op = biases_op - beta*v_bias_op       
+
+        # 2. Consistent Variable Naming:
+        # Use consistent variable names throughout forward and backward pass
+        # (e.g., hidden_layer_1_ip instead of l1_ip)
+        hidden_layer_1_ip = np.dot(current_image_batch, temp_weight_ip_h1) + temp_bias_h1 # Used current_image
+        hidden_layer_1_op = ReLu(hidden_layer_1_ip)
+
+        hidden_layer_2_ip = np.dot(hidden_layer_1_op, temp_weight_h1_h2) + temp_bias_h2
+        hidden_layer_2_op = ReLu(hidden_layer_2_ip)
+
+        hidden_layer_3_ip = np.dot(hidden_layer_2_op, temp_weight_h2_h3) + temp_bias_h3
+        hidden_layer_3_op = ReLu(hidden_layer_3_ip)
+
+        output_layer_ip = np.dot(hidden_layer_3_op, temp_weight_h3_op) + temp_bias_op # Used output_layer_ip
+        predictions = softmax(output_layer_ip) # Used predictions
+
+        # 3. Correct `loss_function` call arguments:
+        loss = loss_function(predictions, current_batch_label) # Order is (predictions, true_labels)
+        # --- Backpropagation ---
+        # 4. Corrected variable names in backprop to match forward pass
+        dl_output_layer_ip = predictions - current_batch_label # Renamed for clarity
+
+        # Hidden layer 2 to output Weights & Biases
+        # `hidden_layer_2_op.T` will be (hidden_size_2, 1)
+        # `dl_output_layer_ip` will be (1, output_size)
+        d_weight_h3_op = np.dot(hidden_layer_3_op.T, dl_output_layer_ip) # Renamed `d_h2_wp`
+        d_bias_op = np.sum(dl_output_layer_ip, axis=0, keepdims=True) # Renamed `d_bias_l2`
+
+        # Hidden - 3 Input and output
+        d_hidden_layer_3_op = np.dot(dl_output_layer_ip, weight_h3_op.T)
+        d_hidden_layer_3_ip = d_hidden_layer_3_op*relu_derivative(hidden_layer_3_ip)
+
+        d_weight_h2_h3 = np.dot(hidden_layer_2_op.T, d_hidden_layer_3_ip)
+        d_bias_h3 = np.sum(d_hidden_layer_3_ip, axis = 0, keepdims = True)
+
+        # Hidden - 2 Input and output
+        d_hidden_layer_2_op = np.dot(d_hidden_layer_3_ip, weight_h2_h3.T) # Renamed `d_h2_op`
+        d_hidden_layer_2_ip = d_hidden_layer_2_op * relu_derivative(hidden_layer_2_ip) # Renamed `d_h2_ip`
+
+        # Hidden - 1 to 2 Weights
+        d_weight_h1_h2 = np.dot(hidden_layer_1_op.T, d_hidden_layer_2_ip) # Renamed `d_h1_h2_wp`
+        d_bias_h2 = np.sum(d_hidden_layer_2_ip, axis=0, keepdims=True) # Renamed `d_h1_h2_bias`
+
+        # Hidden layer 1 Input and Output
+        d_hidden_layer_1_op = np.dot(d_hidden_layer_2_ip, weight_h1_h2.T) # Renamed `d_h1_op`
+        d_hidden_layer_1_ip = d_hidden_layer_1_op * relu_derivative(hidden_layer_1_ip) # Renamed `d_h1_ip`
+
+        # Hidden layer 1 weights & biases
+        # 5. Correct `current_image.T` for dot product with (num_features, 1) shape:
+        # `current_image` is (1, num_features), so `current_image.T` is (num_features, 1)
+        d_weight_ip_h1 = np.dot(current_image_batch.T, d_hidden_layer_1_ip) # Renamed `d_h1_w`
+        # 6. Correct sum for bias gradient (maintain dims):
+        d_bias_h1 = np.sum(d_hidden_layer_1_ip, axis=0, keepdims=True) # Renamed `d_h1_b`
+
+        # Updates for history
+        v_weights_ip_h1 = beta * v_weights_ip_h1 + learning_rate * d_weight_ip_h1
+        v_weights_h1_h2 = beta * v_weights_h1_h2 + learning_rate * d_weight_h1_h2
+        v_weights_h2_h3 = beta * v_weights_h2_h3 + learning_rate * d_weight_h2_h3
+        v_weights_h3_op = beta * v_weights_h3_op + learning_rate * d_weight_h3_op
+
+        v_bias_h1 = beta * v_bias_h1 + learning_rate * d_bias_h1
+        v_bias_h2 = beta * v_bias_h2 + learning_rate * d_bias_h2
+        v_bias_h3 = beta * v_bias_h3 + learning_rate * d_bias_h3
+        v_bias_op = beta * v_bias_op + learning_rate * d_bias_op
+
+        # --- Updates ---
+        weight_ip_h1 -= learning_rate * v_weights_ip_h1
+        weight_h1_h2 -= learning_rate * v_weights_h1_h2
+        weight_h2_h3 -= learning_rate * v_weights_h2_h3
+        weight_h3_op -= learning_rate * v_weights_h3_op
+
+        biases_h1 -= learning_rate * v_bias_h1
+        biases_h2 -= learning_rate * v_bias_h2
+        biases_h3 -= learning_rate * v_bias_h3
+        biases_op -= learning_rate * v_bias_op
+
+    # --- Forward pass on test data ---
+    # 7. Use consistent variable names in test evaluation
+    test_hidden_layer_1_ip = np.dot(test_images_flat, weight_ip_h1) + biases_h1
+    test_hidden_layer_1_op = ReLu(test_hidden_layer_1_ip)
+    test_hidden_layer_2_ip = np.dot(test_hidden_layer_1_op, weight_h1_h2) + biases_h2
+    test_hidden_layer_2_op = ReLu(test_hidden_layer_2_ip)
+    test_hidden_layer_3_ip = np.dot(test_hidden_layer_2_op, weight_h2_h3) + biases_h3 
+    test_hidden_layer_3_op = ReLu(test_hidden_layer_3_ip)
+    test_output_layer_ip = np.dot(test_hidden_layer_3_op, weight_h3_op) + biases_op
+    
+    # 8. Remove arbitrary scaling: `softmax` output is already correct
+    test_predictions = softmax(test_output_layer_ip) # This was `ans_test`
+
+    test_loss = loss_function(test_predictions, categorical_test_labels) # Use `test_predictions` and `categorical_test_labels`
+    predicted_classes = np.argmax(test_predictions, axis=1)
+    true_classes = np.argmax(categorical_test_labels, axis=1)
+    accuracy = np.mean(predicted_classes == true_classes)
+
+    print(f"Epoch {epoch + 1} - Test Loss: {test_loss:.4f}, Test Accuracy: {accuracy:.4f}")
+
+# ... (your existing setup and function definitions) ...
+
+# RMS Prop
+epochs = 5
+eps = 0.1
+learning_rate = 0.01
+beta = 0.9
+
+v_w_ip_h1 = np.zeros_like(weight_ip_h1)
+v_w_h1_h2 = np.zeros_like(weight_h1_h2)
+v_w_h2_h3 = np.zeros_like(weight_h2_h3)
+v_w_h3_op = np.zeros_like(weight_h3_op)
+
+v_bias_h1 = np.zeros_like(biases_h1)
+v_bias_h2 = np.zeros_like(biases_h2)
+v_bias_h3 = np.zeros_like(biases_h3)
+v_bias_op = np.zeros_like(biases_op)
+
+weight_ip_h1 = 0.02 * np.random.random((num_features, hidden_size_1)) - 0.01
+weight_h1_h2 = 0.02 * np.random.random((hidden_size_1, hidden_size_2)) - 0.01
+weight_h2_h3 = 0.02*np.random.random((hidden_size_2, hidden_size_3)) - 0.01
+weight_h3_op = 0.02 * np.random.random((hidden_size_3, output_size)) - 0.01
+
+biases_h1 = np.zeros((1, hidden_size_1))
+biases_h2 = np.zeros((1, hidden_size_2))
+biases_h3 = np.zeros((1, hidden_size_3))
+biases_op = np.zeros((1, output_size))
+
+for epoch in range(epochs):
+    permutation = np.random.permutation(train_images_flat.shape[0])
+    train_images_shuffled = train_images_flat[permutation]
+    train_labels_shuffled = categorical_train_labels[permutation] # Ensure this is your one-hot encoded labels
+    batch_size = 128
+
+    for i in range(0, train_images_shuffled.shape[0], batch_size):
+        # --- Forward Pass ---
+
+        # 1. Correct slicing for single sample:
+        # Use [i:i+1] to ensure current_image and current_label are (1, num_features) and (1, num_classes) respectively.
+        # This makes them 2D arrays, suitable for np.dot and consistent with batch operations.
+        current_image_batch = train_images_shuffled[i:i+batch_size]
+        current_batch_label = train_labels_shuffled[i:i+batch_size]
+
+        # 2. Consistent Variable Naming:
+        # Use consistent variable names throughout forward and backward pass
+        # (e.g., hidden_layer_1_ip instead of l1_ip)
+        hidden_layer_1_ip = np.dot(current_image_batch, weight_ip_h1) + biases_h1 # Used current_image
+        hidden_layer_1_op = ReLu(hidden_layer_1_ip)
+
+        hidden_layer_2_ip = np.dot(hidden_layer_1_op, weight_h1_h2) + biases_h2
+        hidden_layer_2_op = ReLu(hidden_layer_2_ip)
+
+        hidden_layer_3_ip = np.dot(hidden_layer_2_op, weight_h2_h3) + biases_h3
+        hidden_layer_3_op = ReLu(hidden_layer_3_ip)
+
+        output_layer_ip = np.dot(hidden_layer_3_op, weight_h3_op) + biases_op # Used output_layer_ip
+        predictions = softmax(output_layer_ip) # Used predictions
+
+        # 3. Correct `loss_function` call arguments:
+        loss = loss_function(predictions, current_batch_label) # Order is (predictions, true_labels)
+
+        # --- Backpropagation ---
+        # 4. Corrected variable names in backprop to match forward pass
+        dl_output_layer_ip = predictions - current_batch_label # Renamed for clarity
+
+        # Hidden layer 2 to output Weights & Biases
+        # `hidden_layer_2_op.T` will be (hidden_size_2, 1)
+        # `dl_output_layer_ip` will be (1, output_size)
+        d_weight_h3_op = np.dot(hidden_layer_3_op.T, dl_output_layer_ip) # Renamed `d_h2_wp`
+        d_bias_op = np.sum(dl_output_layer_ip, axis=0, keepdims=True) # Renamed `d_bias_l2`
+
+        # Hidden - 3 Input and output
+        d_hidden_layer_3_op = np.dot(dl_output_layer_ip, weight_h3_op.T)
+        d_hidden_layer_3_ip = d_hidden_layer_3_op*relu_derivative(hidden_layer_3_ip)
+
+        d_weight_h2_h3 = np.dot(hidden_layer_2_op.T, d_hidden_layer_3_ip)
+        d_bias_h3 = np.sum(d_hidden_layer_3_ip, axis = 0, keepdims = True)
+
+        # Hidden - 2 Input and output
+        d_hidden_layer_2_op = np.dot(d_hidden_layer_3_ip, weight_h2_h3.T) # Renamed `d_h2_op`
+        d_hidden_layer_2_ip = d_hidden_layer_2_op * relu_derivative(hidden_layer_2_ip) # Renamed `d_h2_ip`
+
+        # Hidden - 1 to 2 Weights
+        d_weight_h1_h2 = np.dot(hidden_layer_1_op.T, d_hidden_layer_2_ip) # Renamed `d_h1_h2_wp`
+        d_bias_h2 = np.sum(d_hidden_layer_2_ip, axis=0, keepdims=True) # Renamed `d_h1_h2_bias`
+
+        # Hidden layer 1 Input and Output
+        d_hidden_layer_1_op = np.dot(d_hidden_layer_2_ip, weight_h1_h2.T) # Renamed `d_h1_op`
+        d_hidden_layer_1_ip = d_hidden_layer_1_op * relu_derivative(hidden_layer_1_ip) # Renamed `d_h1_ip`
+
+        # Hidden layer 1 weights & biases
+        # 5. Correct `current_image.T` for dot product with (num_features, 1) shape:
+        # `current_image` is (1, num_features), so `current_image.T` is (num_features, 1)
+        d_weight_ip_h1 = np.dot(current_image_batch.T, d_hidden_layer_1_ip) # Renamed `d_h1_w`
+        # 6. Correct sum for bias gradient (maintain dims):
+        d_bias_h1 = np.sum(d_hidden_layer_1_ip, axis=0, keepdims=True) # Renamed `d_h1_b`
+
+        # --- Updates ---
+        v_w_ip_h1 = (1-beta) * v_w_ip_h1 + beta * d_weight_ip_h1 ** 2
+        v_w_h1_h2 = (1-beta) * v_w_h1_h2 + beta * d_weight_h1_h2 ** 2
+        v_w_h2_h3 = (1-beta) * v_w_h2_h3 + beta * d_weight_h2_h3 ** 2
+        v_w_h3_op = (1-beta) * v_w_h3_op + beta * d_weight_h3_op ** 2
+
+        v_bias_h1 = (1-beta) * v_bias_h1 + beta * d_bias_h1 ** 2
+        v_bias_h2 = (1-beta) * v_bias_h2 + beta * d_bias_h2 ** 2
+        v_bias_h3 = (1-beta) * v_bias_h3 + beta * d_bias_h3 ** 2
+        v_bias_op = (1-beta) * v_bias_op + beta * d_bias_op ** 2
+
+        weight_ip_h1 -= learning_rate/(np.sqrt(eps + v_w_ip_h1)) * d_weight_ip_h1
+        weight_h1_h2 -= learning_rate/(np.sqrt(eps + v_w_h1_h2)) * d_weight_h1_h2
+        weight_h2_h3 -= learning_rate/(np.sqrt(eps + v_w_h2_h3)) * d_weight_h2_h3
+        weight_h3_op -= learning_rate/(np.sqrt(eps + v_w_h3_op)) * d_weight_h3_op
+
+        biases_h1 -= learning_rate/(np.sqrt(eps + v_bias_h1)) * d_bias_h1
+        biases_h2 -= learning_rate/(np.sqrt(eps + v_bias_h2)) * d_bias_h2
+        biases_h3 -= learning_rate/(np.sqrt(eps + v_bias_h3)) * d_bias_h3
+        biases_op -= learning_rate/(np.sqrt(eps + v_bias_op)) * d_bias_op
+
+    # --- Forward pass on test data ---
+    # 7. Use consistent variable names in test evaluation
+    test_hidden_layer_1_ip = np.dot(test_images_flat, weight_ip_h1) + biases_h1
+    test_hidden_layer_1_op = ReLu(test_hidden_layer_1_ip)
+    test_hidden_layer_2_ip = np.dot(test_hidden_layer_1_op, weight_h1_h2) + biases_h2
+    test_hidden_layer_2_op = ReLu(test_hidden_layer_2_ip)
+    test_hidden_layer_3_ip = np.dot(test_hidden_layer_2_op, weight_h2_h3) + biases_h3 
+    test_hidden_layer_3_op = ReLu(test_hidden_layer_3_ip)
+    test_output_layer_ip = np.dot(test_hidden_layer_3_op, weight_h3_op) + biases_op
+    
+    # 8. Remove arbitrary scaling: `softmax` output is already correct
+    test_predictions = softmax(test_output_layer_ip) # This was `ans_test`
+
+    test_loss = loss_function(test_predictions, categorical_test_labels) # Use `test_predictions` and `categorical_test_labels`
+    predicted_classes = np.argmax(test_predictions, axis=1)
+    true_classes = np.argmax(categorical_test_labels, axis=1)
+    accuracy = np.mean(predicted_classes == true_classes)
+
+    print(f"Epoch {epoch + 1} - Test Loss: {test_loss:.4f}, Test Accuracy: {accuracy:.4f}")
+
+# ... (your existing setup and function definitions) ...
+
+# ADAM Prop
+epochs = 10
+eps = 1e-6
+learning_rate = 0.015
+beta_1 = 0.9
+beta_2 = 0.99
+
+# Update correction for weights history
+v_w_ip_h1 = np.zeros_like(weight_ip_h1)
+v_w_h1_h2 = np.zeros_like(weight_h1_h2)
+v_w_h2_h3 = np.zeros_like(weight_h2_h3)
+v_w_h3_op = np.zeros_like(weight_h3_op)
+
+v_bias_h1 = np.zeros_like(biases_h1)
+v_bias_h2 = np.zeros_like(biases_h2)
+v_bias_h3 = np.zeros_like(biases_h3)
+v_bias_op = np.zeros_like(biases_op)
+
+weight_ip_h1 = 0.02 * np.random.random((num_features, hidden_size_1)) - 0.01
+weight_h1_h2 = 0.02 * np.random.random((hidden_size_1, hidden_size_2)) - 0.01
+weight_h2_h3 = 0.02 * np.random.random((hidden_size_2, hidden_size_3)) - 0.01
+weight_h3_op = 0.02 * np.random.random((hidden_size_3, output_size)) - 0.01
+
+biases_h1 = np.zeros((1, hidden_size_1))
+biases_h2 = np.zeros((1, hidden_size_2))
+biases_h3 = np.zeros((1, hidden_size_3))
+biases_op = np.zeros((1, output_size))
+
+# Update correction for gradients
+m_w_ip_h1 = np.zeros_like(weight_ip_h1)
+m_w_h1_h2 = np.zeros_like(weight_h1_h2)
+m_w_h2_h3 = np.zeros_like(weight_h2_h3)
+m_w_h3_op = np.zeros_like(weight_h3_op)
+
+m_b_h1 = np.zeros_like(biases_h1)
+m_b_h2 = np.zeros_like(biases_h2)
+m_b_h3 = np.zeros_like(biases_h3)
+m_b_op = np.zeros_like(biases_op)
+
+t = 0
+
+for epoch in range(epochs):
+    permutation = np.random.permutation(train_images_flat.shape[0])
+    train_images_shuffled = train_images_flat[permutation]
+    train_labels_shuffled = categorical_train_labels[permutation] # Ensure this is your one-hot encoded labels
+    batch_size = 256
+
+    for i in range(0, train_images_shuffled.shape[0], batch_size):
+
+        t += 1
+        # --- Forward Pass ---
+
+        # 1. Correct slicing for single sample:
+        # Use [i:i+1] to ensure current_image and current_label are (1, num_features) and (1, num_classes) respectively.
+        # This makes them 2D arrays, suitable for np.dot and consistent with batch operations.
+        current_image_batch = train_images_shuffled[i:i+batch_size]
+        current_batch_label = train_labels_shuffled[i:i+batch_size]
+
+        # 2. Consistent Variable Naming:
+        # Use consistent variable names throughout forward and backward pass
+        # (e.g., hidden_layer_1_ip instead of l1_ip)
+        hidden_layer_1_ip = np.dot(current_image_batch, weight_ip_h1) + biases_h1 # Used current_image
+        hidden_layer_1_op = ReLu(hidden_layer_1_ip)
+
+        hidden_layer_2_ip = np.dot(hidden_layer_1_op, weight_h1_h2) + biases_h2
+        hidden_layer_2_op = ReLu(hidden_layer_2_ip)
+
+        hidden_layer_3_ip = np.dot(hidden_layer_2_op, weight_h2_h3) + biases_h3
+        hidden_layer_3_op = ReLu(hidden_layer_3_ip)
+
+        output_layer_ip = np.dot(hidden_layer_3_op, weight_h3_op) + biases_op # Used output_layer_ip
+        predictions = softmax(output_layer_ip) # Used predictions
+
+        # 3. Correct `loss_function` call arguments:
+        loss = loss_function(predictions, current_batch_label) # Order is (predictions, true_labels)
+
+        # --- Backpropagation ---
+        # 4. Corrected variable names in backprop to match forward pass
+        dl_output_layer_ip = predictions - current_batch_label # Renamed for clarity
+
+        # Hidden layer 2 to output Weights & Biases
+        # `hidden_layer_2_op.T` will be (hidden_size_2, 1)
+        # `dl_output_layer_ip` will be (1, output_size)
+        d_weight_h3_op = np.dot(hidden_layer_3_op.T, dl_output_layer_ip) # Renamed `d_h2_wp`
+        d_bias_op = np.sum(dl_output_layer_ip, axis=0, keepdims=True) # Renamed `d_bias_l2`
+
+        # Hidden - 3 Input and output
+        d_hidden_layer_3_op = np.dot(dl_output_layer_ip, weight_h3_op.T)
+        d_hidden_layer_3_ip = d_hidden_layer_3_op*relu_derivative(hidden_layer_3_ip)
+
+        d_weight_h2_h3 = np.dot(hidden_layer_2_op.T, d_hidden_layer_3_ip)
+        d_bias_h3 = np.sum(d_hidden_layer_3_ip, axis = 0, keepdims = True)
+
+        # Hidden - 2 Input and output
+        d_hidden_layer_2_op = np.dot(d_hidden_layer_3_ip, weight_h2_h3.T) # Renamed `d_h2_op`
+        d_hidden_layer_2_ip = d_hidden_layer_2_op * relu_derivative(hidden_layer_2_ip) # Renamed `d_h2_ip`
+
+        # Hidden - 1 to 2 Weights
+        d_weight_h1_h2 = np.dot(hidden_layer_1_op.T, d_hidden_layer_2_ip) # Renamed `d_h1_h2_wp`
+        d_bias_h2 = np.sum(d_hidden_layer_2_ip, axis=0, keepdims=True) # Renamed `d_h1_h2_bias`
+
+        # Hidden layer 1 Input and Output
+        d_hidden_layer_1_op = np.dot(d_hidden_layer_2_ip, weight_h1_h2.T) # Renamed `d_h1_op`
+        d_hidden_layer_1_ip = d_hidden_layer_1_op * relu_derivative(hidden_layer_1_ip) # Renamed `d_h1_ip`
+
+        # Hidden layer 1 weights & biases
+        # 5. Correct `current_image.T` for dot product with (num_features, 1) shape:
+        # `current_image` is (1, num_features), so `current_image.T` is (num_features, 1)
+        d_weight_ip_h1 = np.dot(current_image_batch.T, d_hidden_layer_1_ip) # Renamed `d_h1_w`
+        # 6. Correct sum for bias gradient (maintain dims):
+        d_bias_h1 = np.sum(d_hidden_layer_1_ip, axis=0, keepdims=True) # Renamed `d_h1_b`
+
+        # --- Updates ---
+
+        # Gradient Updates
+        m_w_ip_h1 = (beta_1 * m_w_ip_h1 + (1 - beta_1) * d_weight_ip_h1)/(1 - beta_1**t)
+        m_w_h1_h2 = (beta_1 * m_w_h1_h2 + (1 - beta_1) * d_weight_h1_h2)/(1 - beta_1**t)
+        m_w_h2_h3 = (beta_1 * m_w_h2_h3 + (1 - beta_1) * d_weight_h2_h3)/(1 - beta_1**t)
+        m_w_h3_op = (beta_1 * m_w_h3_op + (1 - beta_1) * d_weight_h3_op)/(1 - beta_1**t)
+
+        m_b_h1 = (beta_1 * m_b_h1 + (1 - beta_1) * d_bias_h1)/(1 - beta_1**t)
+        m_b_h2 = (beta_1 * m_b_h2 + (1 - beta_1) * d_bias_h2)/(1 - beta_1**t)
+        m_b_h3 = (beta_1 * m_b_h3 + (1 - beta_1) * d_bias_h3)/(1 - beta_1**t)
+        m_b_op = (beta_1 * m_b_op + (1 - beta_1) * d_bias_op)/(1 - beta_1**t)
+
+        # Update for history 
+        v_w_ip_h1 = (beta_2 * v_w_ip_h1 + (1 - beta_2) * d_weight_ip_h1 ** 2)/(1 - beta_2**t)
+        v_w_h1_h2 = (beta_2 * v_w_h1_h2 + (1 - beta_2) * d_weight_h1_h2 ** 2)/(1 - beta_2**t)
+        v_w_h2_h3 = (beta_2 * v_w_h2_h3 + (1 - beta_2) * d_weight_h2_h3 ** 2)/(1 - beta_2**t)
+        v_w_h3_op = (beta_2 * v_w_h3_op + (1 - beta_2) * d_weight_h3_op ** 2)/(1 - beta_2**t)
+
+        v_bias_h1 = (beta_2 * v_bias_h1 + (1 - beta_2) * d_bias_h1 ** 2)/(1 - beta_2**t)
+        v_bias_h2 = (beta_2 * v_bias_h2 + (1 - beta_2) * d_bias_h2 ** 2)/(1 - beta_2**t)
+        v_bias_h3 = (beta_2 * v_bias_h3 + (1 - beta_2) * d_bias_h3 ** 2)/(1 - beta_2**t)
+        v_bias_op = (beta_2 * v_bias_op + (1 - beta_2) * d_bias_op ** 2)/(1 - beta_2**t)
+
+        weight_ip_h1 -= learning_rate/(np.sqrt(eps + v_w_ip_h1)) * m_w_ip_h1
+        weight_h1_h2 -= learning_rate/(np.sqrt(eps + v_w_h1_h2)) * m_w_h1_h2
+        weight_h2_h3 -= learning_rate/(np.sqrt(eps + v_w_h2_h3)) * m_w_h2_h3
+        weight_h3_op -= learning_rate/(np.sqrt(eps + v_w_h3_op)) * m_w_h3_op
+
+        biases_h1 -= learning_rate/(np.sqrt(eps + v_bias_h1)) * m_b_h1
+        biases_h2 -= learning_rate/(np.sqrt(eps + v_bias_h2)) * m_b_h2
+        biases_h3 -= learning_rate/(np.sqrt(eps + v_bias_h3)) * m_b_h3
+        biases_op -= learning_rate/(np.sqrt(eps + v_bias_op)) * m_b_op
+
+    # --- Forward pass on test data ---
+    # 7. Use consistent variable names in test evaluation
+    test_hidden_layer_1_ip = np.dot(test_images_flat, weight_ip_h1) + biases_h1
+    test_hidden_layer_1_op = ReLu(test_hidden_layer_1_ip)
+    test_hidden_layer_2_ip = np.dot(test_hidden_layer_1_op, weight_h1_h2) + biases_h2
+    test_hidden_layer_2_op = ReLu(test_hidden_layer_2_ip)
+    test_hidden_layer_3_ip = np.dot(test_hidden_layer_2_op, weight_h2_h3) + biases_h3 
+    test_hidden_layer_3_op = ReLu(test_hidden_layer_3_ip)
+    test_output_layer_ip = np.dot(test_hidden_layer_3_op, weight_h3_op) + biases_op
+    
+    # 8. Remove arbitrary scaling: `softmax` output is already correct
+    test_predictions = softmax(test_output_layer_ip) # This was `ans_test`
+
+    test_loss = loss_function(test_predictions, categorical_test_labels) # Use `test_predictions` and `categorical_test_labels`
+    predicted_classes = np.argmax(test_predictions, axis=1)
+    true_classes = np.argmax(categorical_test_labels, axis=1)
+    accuracy = np.mean(predicted_classes == true_classes)
+
+    print(f"Epoch {epoch + 1} - Test Loss: {test_loss:.4f}, Test Accuracy: {accuracy:.4f}")
+
+# ... (your existing setup and function definitions) ...
+
+# NADAM Prop
+epochs = 10
+eps = 1e-7
+learning_rate = 0.002
+beta_1 = 0.9
+beta_2 = 0.99
+
+# Update correction for weights history
+v_w_ip_h1 = np.zeros_like(weight_ip_h1)
+v_w_h1_h2 = np.zeros_like(weight_h1_h2)
+v_w_h2_h3 = np.zeros_like(weight_h2_h3)
+v_w_h3_op = np.zeros_like(weight_h3_op)
+
+v_bias_h1 = np.zeros_like(biases_h1)
+v_bias_h2 = np.zeros_like(biases_h2)
+v_bias_h3 = np.zeros_like(biases_h3)
+v_bias_op = np.zeros_like(biases_op)
+
+weight_ip_h1 = 0.02 * np.random.random((num_features, hidden_size_1)) - 0.01
+weight_h1_h2 = 0.02 * np.random.random((hidden_size_1, hidden_size_2)) - 0.01
+weight_h2_h3 = 0.02 * np.random.random((hidden_size_2, hidden_size_3)) - 0.01
+weight_h3_op = 0.02 * np.random.random((hidden_size_3, output_size)) - 0.01
+
+biases_h1 = np.zeros((1, hidden_size_1))
+biases_h2 = np.zeros((1, hidden_size_2))
+biases_h3 = np.zeros((1, hidden_size_3))
+biases_op = np.zeros((1, output_size))
+
+# Update correction for gradients
+m_w_ip_h1 = np.zeros_like(weight_ip_h1)
+m_w_h1_h2 = np.zeros_like(weight_h1_h2)
+m_w_h2_h3 = np.zeros_like(weight_h2_h3)
+m_w_h3_op = np.zeros_like(weight_h3_op)
+
+m_b_h1 = np.zeros_like(biases_h1)
+m_b_h2 = np.zeros_like(biases_h2)
+m_b_h3 = np.zeros_like(biases_h3)
+m_b_op = np.zeros_like(biases_op)
+
+t = 0
+
+for epoch in range(epochs):
+    permutation = np.random.permutation(train_images_flat.shape[0])
+    train_images_shuffled = train_images_flat[permutation]
+    train_labels_shuffled = categorical_train_labels[permutation] # Ensure this is your one-hot encoded labels
+    batch_size = 128
+
+    for i in range(0, train_images_shuffled.shape[0], batch_size):
+
+        t += 1
+        # --- Forward Pass ---
+
+        # 1. Correct slicing for single sample:
+        # Use [i:i+1] to ensure current_image and current_label are (1, num_features) and (1, num_classes) respectively.
+        # This makes them 2D arrays, suitable for np.dot and consistent with batch operations.
+        current_image_batch = train_images_shuffled[i:i+batch_size]
+        current_batch_label = train_labels_shuffled[i:i+batch_size]
+
+        # 2. Consistent Variable Naming:
+        # Use consistent variable names throughout forward and backward pass
+        # (e.g., hidden_layer_1_ip instead of l1_ip)
+        hidden_layer_1_ip = np.dot(current_image_batch, weight_ip_h1) + biases_h1 # Used current_image
+        hidden_layer_1_op = ReLu(hidden_layer_1_ip)
+
+        hidden_layer_2_ip = np.dot(hidden_layer_1_op, weight_h1_h2) + biases_h2
+        hidden_layer_2_op = ReLu(hidden_layer_2_ip)
+
+        hidden_layer_3_ip = np.dot(hidden_layer_2_op, weight_h2_h3) + biases_h3
+        hidden_layer_3_op = ReLu(hidden_layer_3_ip)
+
+        output_layer_ip = np.dot(hidden_layer_3_op, weight_h3_op) + biases_op # Used output_layer_ip
+        predictions = softmax(output_layer_ip) # Used predictions
+
+        # 3. Correct `loss_function` call arguments:
+        loss = loss_function(predictions, current_batch_label) # Order is (predictions, true_labels)
+
+        # --- Backpropagation ---
+        # 4. Corrected variable names in backprop to match forward pass
+        dl_output_layer_ip = predictions - current_batch_label # Renamed for clarity
+
+        # Hidden layer 2 to output Weights & Biases
+        # `hidden_layer_2_op.T` will be (hidden_size_2, 1)
+        # `dl_output_layer_ip` will be (1, output_size)
+        d_weight_h3_op = np.dot(hidden_layer_3_op.T, dl_output_layer_ip) # Renamed `d_h2_wp`
+        d_bias_op = np.sum(dl_output_layer_ip, axis=0, keepdims=True) # Renamed `d_bias_l2`
+
+        # Hidden - 3 Input and output
+        d_hidden_layer_3_op = np.dot(dl_output_layer_ip, weight_h3_op.T)
+        d_hidden_layer_3_ip = d_hidden_layer_3_op*relu_derivative(hidden_layer_3_ip)
+
+        d_weight_h2_h3 = np.dot(hidden_layer_2_op.T, d_hidden_layer_3_ip)
+        d_bias_h3 = np.sum(d_hidden_layer_3_ip, axis = 0, keepdims = True)
+
+        # Hidden - 2 Input and output
+        d_hidden_layer_2_op = np.dot(d_hidden_layer_3_ip, weight_h2_h3.T) # Renamed `d_h2_op`
+        d_hidden_layer_2_ip = d_hidden_layer_2_op * relu_derivative(hidden_layer_2_ip) # Renamed `d_h2_ip`
+
+        # Hidden - 1 to 2 Weights
+        d_weight_h1_h2 = np.dot(hidden_layer_1_op.T, d_hidden_layer_2_ip) # Renamed `d_h1_h2_wp`
+        d_bias_h2 = np.sum(d_hidden_layer_2_ip, axis=0, keepdims=True) # Renamed `d_h1_h2_bias`
+
+        # Hidden layer 1 Input and Output
+        d_hidden_layer_1_op = np.dot(d_hidden_layer_2_ip, weight_h1_h2.T) # Renamed `d_h1_op`
+        d_hidden_layer_1_ip = d_hidden_layer_1_op * relu_derivative(hidden_layer_1_ip) # Renamed `d_h1_ip`
+
+        # Hidden layer 1 weights & biases
+        # 5. Correct `current_image.T` for dot product with (num_features, 1) shape:
+        # `current_image` is (1, num_features), so `current_image.T` is (num_features, 1)
+        d_weight_ip_h1 = np.dot(current_image_batch.T, d_hidden_layer_1_ip) # Renamed `d_h1_w`
+        # 6. Correct sum for bias gradient (maintain dims):
+        d_bias_h1 = np.sum(d_hidden_layer_1_ip, axis=0, keepdims=True) # Renamed `d_h1_b`
+
+        # --- Updates ---
+
+        # Gradient Updates
+        m_w_ip_h1 = (beta_1 * m_w_ip_h1 + (1 - beta_1) * d_weight_ip_h1)/(1 - beta_1**t)
+        m_w_h1_h2 = (beta_1 * m_w_h1_h2 + (1 - beta_1) * d_weight_h1_h2)/(1 - beta_1**t)
+        m_w_h2_h3 = (beta_1 * m_w_h2_h3 + (1 - beta_1) * d_weight_h2_h3)/(1 - beta_1**t)
+        m_w_h3_op = (beta_1 * m_w_h3_op + (1 - beta_1) * d_weight_h3_op)/(1 - beta_1**t)
+
+        m_b_h1 = (beta_1 * m_b_h1 + (1 - beta_1) * d_bias_h1)/(1 - beta_1**t)
+        m_b_h2 = (beta_1 * m_b_h2 + (1 - beta_1) * d_bias_h2)/(1 - beta_1**t)
+        m_b_h3 = (beta_1 * m_b_h3 + (1 - beta_1) * d_bias_h3)/(1 - beta_1**t)
+        m_b_op = (beta_1 * m_b_op + (1 - beta_1) * d_bias_op)/(1 - beta_1**t)
+
+        # Update for history 
+        v_w_ip_h1 = (beta_2 * v_w_ip_h1 + (1 - beta_2) * d_weight_ip_h1 ** 2)/(1 - beta_2**t)
+        v_w_h1_h2 = (beta_2 * v_w_h1_h2 + (1 - beta_2) * d_weight_h1_h2 ** 2)/(1 - beta_2**t)
+        v_w_h2_h3 = (beta_2 * v_w_h2_h3 + (1 - beta_2) * d_weight_h2_h3 ** 2)/(1 - beta_2**t)
+        v_w_h3_op = (beta_2 * v_w_h3_op + (1 - beta_2) * d_weight_h3_op ** 2)/(1 - beta_2**t)
+
+        v_bias_h1 = (beta_2 * v_bias_h1 + (1 - beta_2) * d_bias_h1 ** 2)/(1 - beta_2**t)
+        v_bias_h2 = (beta_2 * v_bias_h2 + (1 - beta_2) * d_bias_h2 ** 2)/(1 - beta_2**t)
+        v_bias_h3 = (beta_2 * v_bias_h3 + (1 - beta_2) * d_bias_h3 ** 2)/(1 - beta_2**t)
+        v_bias_op = (beta_2 * v_bias_op + (1 - beta_2) * d_bias_op ** 2)/(1 - beta_2**t)
+
+        # Look Ahead Gradient Calculation
+
+        m_w_ip_h1 = (beta_1 * m_w_ip_h1) + ((1 - beta_1) * d_weight_ip_h1 / (1 - beta_1**t))
+        m_w_h1_h2 = (beta_1 * m_w_h1_h2) + ((1 - beta_1) * d_weight_h1_h2 / (1 - beta_1**t))
+        m_w_h2_h3 = (beta_1 * m_w_h2_h3) + ((1 - beta_1) * d_weight_h2_h3 / (1 - beta_1**t))
+        m_w_h3_op = (beta_1 * m_w_h3_op) + ((1 - beta_1) * d_weight_h3_op / (1 - beta_1**t))
+
+        m_b_h1 = (beta_1 * m_b_h1) + ((1 - beta_1) * d_bias_h1 / (1 - beta_1**t))
+        m_b_h2 = (beta_1 * m_b_h2) + ((1 - beta_1) * d_bias_h2 / (1 - beta_1**t))
+        m_b_h3 = (beta_1 * m_b_h3) + ((1 - beta_1) * d_bias_h3 / (1 - beta_1**t))
+        m_b_op = (beta_1 * m_b_op) + ((1 - beta_1) * d_bias_op / (1 - beta_1**t))
+
+        weight_ip_h1 -= learning_rate/(np.sqrt(eps + v_w_ip_h1)) * m_w_ip_h1
+        weight_h1_h2 -= learning_rate/(np.sqrt(eps + v_w_h1_h2)) * m_w_h1_h2
+        weight_h2_h3 -= learning_rate/(np.sqrt(eps + v_w_h2_h3)) * m_w_h2_h3
+        weight_h3_op -= learning_rate/(np.sqrt(eps + v_w_h3_op)) * m_w_h3_op
+
+        biases_h1 -= learning_rate/(np.sqrt(eps + v_bias_h1)) * m_b_h1
+        biases_h2 -= learning_rate/(np.sqrt(eps + v_bias_h2)) * m_b_h2
+        biases_h3 -= learning_rate/(np.sqrt(eps + v_bias_h3)) * m_b_h3
+        biases_op -= learning_rate/(np.sqrt(eps + v_bias_op)) * m_b_op
+
+    # --- Forward pass on test data ---
+    # 7. Use consistent variable names in test evaluation
+    test_hidden_layer_1_ip = np.dot(test_images_flat, weight_ip_h1) + biases_h1
+    test_hidden_layer_1_op = ReLu(test_hidden_layer_1_ip)
+    test_hidden_layer_2_ip = np.dot(test_hidden_layer_1_op, weight_h1_h2) + biases_h2
+    test_hidden_layer_2_op = ReLu(test_hidden_layer_2_ip)
+    test_hidden_layer_3_ip = np.dot(test_hidden_layer_2_op, weight_h2_h3) + biases_h3 
+    test_hidden_layer_3_op = ReLu(test_hidden_layer_3_ip)
+    test_output_layer_ip = np.dot(test_hidden_layer_3_op, weight_h3_op) + biases_op
+    
+    # 8. Remove arbitrary scaling: `softmax` output is already correct
+    test_predictions = softmax(test_output_layer_ip) # This was `ans_test`
+
+    test_loss = loss_function(test_predictions, categorical_test_labels) # Use `test_predictions` and `categorical_test_labels`
+    predicted_classes = np.argmax(test_predictions, axis=1)
+    true_classes = np.argmax(categorical_test_labels, axis=1)
+    accuracy = np.mean(predicted_classes == true_classes)
+
+    print(f"Epoch {epoch + 1} - Test Loss: {test_loss:.4f}, Test Accuracy: {accuracy:.4f}")
+
+import wandb
+wandb.login()
+from sklearn.model_selection import train_test_split
+# 1. Define train and tesing data from training dataset of fashionmnist
+num_classes = 10
+num_features = 784
+x_train_split, x_val_split, y_train_split, y_val_split = train_test_split(train_images_flat, categorical_train_labels, test_size=0.1, random_state=42, stratify = train_labels)
+
+# 2. Activation Functions
+def ReLu(x):
+    return np.maximum(0, x)
+
+def ReLu_derivative(x):
+    return (x > 0).astype(float)
+
+def sigmoid(x):
+    return 1/(1 + np.exp(-x))
+
+def sigmoid_derivative(x):
+    s = sigmoid(x)
+    return s * (1-s)
+
+def tanh(x):
+    return np.tanh(x)
+
+def tanh_derivative(x):
+    a = tanh(x)
+    return 1 - a**2
+
+def softmax(x):
+    # Numerically stable softmax
+    exp_x = np.exp(x - np.max(x, axis=1, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=1, keepdims=True)
+
+Activation_functions = {
+    'relu': (ReLu, ReLu_derivative),
+    'sigmoid': (sigmoid, sigmoid_derivative),
+    'tanh': (tanh, tanh_derivative)
+}
+
+# 3. Loss Function
+
+def cross_entropy_loss(predictions, true_labels):
+    predictions = np.clip(predictions, 1e-12, 1 - 1e-12)
+    loss = -np.sum(true_labels * np.log(predictions))/true_labels.shape[0]
+    return loss
+
+# 4. Weight Initialization
+
+def initialize_weights(input_dim, output_dim, method):
+    if (method == 'random'):
+        return 0.02*np.random.random(input_dim, output_dim) - 0.01
+    elif (method == 'xavier'):
+        limit = np.sqrt(6/(input_dim + output_dim))
+        return np.random.uniform(-limit, limit, size = (input_dim, output_dim))
+    else:
+        raise ValueError('Method Invalid')
+
+# Main Function
+def train_neural_network():
+    # Initialize a new W&B run
+    wandb.init()
+
+    # Get hyperparameters from W&B config
+    config = wandb.config
+
+    # --- Network Architecture based on config ---
+    num_hidden_layers = config.hidden_layers
+    hidden_layer_size = config.hidden_layer_size
+    activation_func, activation_derivative = Activation_functions[config.activation_functions]
+
+    # Initialize weights and biases for ALL layers
+    weights = []
+    biases = []
+
+    # Input to first hidden layer
+    weights.append(initialize_weights(num_features, hidden_layer_size, config.weight_initialisation))
+    biases.append(np.zeros((1, hidden_layer_size)))
+
+    # Hidden layers
+    for _ in range(num_hidden_layers - 1): # If 3 hidden layers, this loop runs twice for H1->H2, H2->H3
+        weights.append(initialize_weights(hidden_layer_size, hidden_layer_size, config.weight_initialisation))
+        biases.append(np.zeros((1, hidden_layer_size)))
+
+    # Last hidden layer to output layer
+    weights.append(initialize_weights(hidden_layer_size, output_size, config.weight_initialisation))
+    biases.append(np.zeros((1, output_size)))
+
+    # Adam optimizer state variables for each weight/bias matrix/vector
+    # m_weights, v_weights, m_biases, v_biases will be lists of arrays
+    m_weights = [np.zeros_like(w) for w in weights]
+    v_weights = [np.zeros_like(w) for w in weights]
+    m_biases = [np.zeros_like(b) for b in biases]
+    v_biases = [np.zeros_like(b) for b in biases]
+
+    t = 0 # Global step for Adam bias correction
+
+# --- 5. Main Training Function (to be swept) ---
+def train_neural_network():
+    # Initialize a new W&B run
+    wandb.init()
+
+    # Get hyperparameters from W&B config
+    config = wandb.config
+
+    # --- Network Architecture based on config ---
+    num_hidden_layers = config.hidden_layers
+    hidden_layer_size = config.hidden_layer_size
+    activation_func, activation_derivative = Activation_functions[config.activation_functions]
+
+    # Initialize weights and biases for ALL layers
+    weights = []
+    biases = []
+
+    # Input to first hidden layer
+    weights.append(initialize_weights(num_features, hidden_layer_size, config.weight_initialisation))
+    biases.append(np.zeros((1, hidden_layer_size)))
+
+    # Hidden layers
+    for _ in range(num_hidden_layers - 1): # If 3 hidden layers, this loop runs twice for H1->H2, H2->H3
+        weights.append(initialize_weights(hidden_layer_size, hidden_layer_size, config.weight_initialisation))
+        biases.append(np.zeros((1, hidden_layer_size)))
+
+    # Last hidden layer to output layer
+    weights.append(initialize_weights(hidden_layer_size, output_size, config.weight_initialisation))
+    biases.append(np.zeros((1, output_size)))
+
+    # Momentum Optimizer state variables
+    velocities_w = [np.zeros_like(w) for w in weights]
+    velocities_b = [np.zeros_like(b) for b in biases]
+
+    # RMS prop optimizer with state variables
+    caches_w = [np.zeros_like(w) for w in weights]
+    caches_b = [np.zeros_like(b) for b in biases]
+
+    # Adam optimizer state variables for each weight/bias matrix/vector
+    # m_weights, v_weights, m_biases, v_biases will be lists of arrays
+    m_weights = [np.zeros_like(w) for w in weights]
+    v_weights = [np.zeros_like(w) for w in weights]
+    m_biases = [np.zeros_like(b) for b in biases]
+    v_biases = [np.zeros_like(b) for b in biases]
+
+    t = 0 # Global step for Adam bias correction
+
+    # --- Training Loop ---
+    for epoch in range(config.epochs):
+        # Shuffle training data
+        permutation = np.random.permutation(x_train_split.shape[0])
+        x_shuffled = x_train_split[permutation]
+        y_shuffled = y_train_split[permutation]
+
+        for i in range(0, x_shuffled.shape[0], config.batch_size):
+            t += 1
+            current_batch_x = x_shuffled[i:i + config.batch_size]
+            current_batch_y = y_shuffled[i:i + config.batch_size]
+
+            # Store activations for backprop (list of tuples: (input_activation, output_activation))
+            layer_outputs = [(current_batch_x, current_batch_x)] # (Input, Input) for first layer reference
+
+            # Forward Pass
+            for layer_idx in range(len(weights)):
+                current_input = layer_outputs[-1][1] # Output of previous layer
+                layer_ip = np.dot(current_input, weights[layer_idx]) + biases[layer_idx]
+
+                if layer_idx == len(weights) - 1: # Output layer
+                    layer_op = softmax(layer_ip)
+                else: # Hidden layers
+                    layer_op = activation_func(layer_ip)
+                layer_outputs.append((layer_ip, layer_op))
+
+            predictions = layer_outputs[-1][1]
+            train_loss = cross_entropy_loss(predictions, current_batch_y)
+
+            # Backpropagation
+            # Start with error at the output layer
+            delta = predictions - current_batch_y # For Softmax + Cross-Entropy
+
+            # Iterate backwards through layers
+            for layer_idx in reversed(range(len(weights))):
+                current_weight = weights[layer_idx]
+                current_bias = biases[layer_idx]
+                current_m_w = m_weights[layer_idx]
+                current_v_w = v_weights[layer_idx]
+                current_m_b = m_biases[layer_idx]
+                current_v_b = v_biases[layer_idx]
+
+                # Gradients for current layer's weights and biases
+                d_weight = np.dot(layer_outputs[layer_idx][1].T, delta) # Output of previous layer, not current_input_activation
+                d_bias = np.sum(delta, axis=0, keepdims=True)
+
+                # Apply L2 regularization (weight decay)
+                d_weight += config.weight_decay * current_weight
+
+                # Calculate delta for the previous layer
+                if layer_idx > 0: # Not the input layer
+                    delta = np.dot(delta, current_weight.T) * activation_derivative(layer_outputs[layer_idx][0]) # Use input_activation for derivative
+
+                # Optimizer Update (Adam)
+                if config.optimizer == 'sgd':
+                    weights[layer_idx] -= config.learning_rate * d_weight
+                    biases[layer_idx] -= config.learning_rate * d_bias
+
+                elif config.optimizer == 'momentum':
+                    velocities_w[layer_idx] = config.momentum_beta * velocities_w[layer_idx] + config.learning_rate * d_weight
+                    velocities_b[layer_idx] = config.momentum_beta * velocities_b[layer_idx] + config.learning_rate * d_bias
+                    weights[layer_idx] -= velocities_w[layer_idx]
+                    biases[layer_idx] -= velocities_b[layer_idx]
+
+                elif config.optimizer == 'nesterov':
+                    # Look ahead gradient
+                    prev_velocity_w = velocities_w[layer_idx]
+                    prev_velocity_b = velocities_b[layer_idx]
+
+                    velocities_w[layer_idx] = config.momentum_beta * velocities_w[layer_idx] + config.learning_rate * d_weight
+                    velocities_b[layer_idx] = config.momentum_beta * velocities_b[layer_idx] + config.learning_rate * d_bias
+
+                    weights[layer_idx] -= (1 + config.momentum_beta) * velocities_w[layer_idx] - config.momentum_beta * prev_velocity_w
+                    biases[layer_idx] -= (1 + config.momentum_beta) * velocities_b[layer_idx] - config.momentum_beta * prev_velocity_b
+
+                elif config.optimizer == 'rmsprop':
+                    caches_w[layer_idx] = config.beta_rms * caches_w[layer_idx] + (1 - config.beta_rms) * (d_weight ** 2)
+                    caches_b[layer_idx] = config.beta_rms * caches_b[layer_idx] + (1 - config.beta_rms) * (d_bias ** 2)
+
+                    weights[layer_idx] -= config.learning_rate * d_weight / (np.sqrt(caches_w[layer_idx]) + config.eps)
+                    biases[layer_idx] -= config.learning_rate * d_bias / (np.sqrt(caches_b[layer_idx]) + config.eps)
+
+                elif config.optimizer == 'adam':
+                    # Update biased first and second moment estimates
+                    m_weights[layer_idx] = config.beta_1 * m_weights[layer_idx] + (1 - config.beta_1) * d_weight
+                    v_weights[layer_idx] = config.beta_2 * v_weights[layer_idx] + (1 - config.beta_2) * (d_weight ** 2)
+                    m_biases[layer_idx] = config.beta_1 * m_biases[layer_idx] + (1 - config.beta_1) * d_bias
+                    v_biases[layer_idx] = config.beta_2 * v_biases[layer_idx] + (1 - config.beta_2) * (d_bias ** 2)
+
+                    # Bias correction
+                    m_hat_w = m_weights[layer_idx] / (1 - config.beta_1**t)
+                    v_hat_w = v_weights[layer_idx] / (1 - config.beta_2**t)
+                    m_hat_b = m_biases[layer_idx] / (1 - config.beta_1**t)
+                    v_hat_b = v_biases[layer_idx] / (1 - config.beta_2**t)
+
+                    # Update parameters
+                    weights[layer_idx] -= config.learning_rate / (np.sqrt(v_hat_w + config.eps)) * m_hat_w
+                    biases[layer_idx] -= config.learning_rate / (np.sqrt(v_hat_b + config.eps)) * m_hat_b
+
+                elif config.optimizer == 'nadam':
+                    # Nadam combines Adam with Nesterov momentum
+                    # Update biased first and second moment estimates
+                    m_weights[layer_idx] = config.beta_1 * m_weights[layer_idx] + (1 - config.beta_1) * d_weight
+                    v_weights[layer_idx] = config.beta_2 * v_weights[layer_idx] + (1 - config.beta_2) * (d_weight ** 2)
+                    m_biases[layer_idx] = config.beta_1 * m_biases[layer_idx] + (1 - config.beta_1) * d_bias
+                    v_biases[layer_idx] = config.beta_2 * v_biases[layer_idx] + (1 - config.beta_2) * (d_bias ** 2)
+
+                    # Bias correction
+                    m_hat_w_t = m_weights[layer_idx] / (1 - config.beta_1**t)
+                    v_hat_w_t = v_weights[layer_idx] / (1 - config.beta_2**t)
+                    m_hat_b_t = m_biases[layer_idx] / (1 - config.beta_1**t)
+                    v_hat_b_t = v_biases[layer_idx] / (1 - config.beta_2**t)
+
+                    # Nadam specific update
+                    # m_bar_t = (1 - beta_1) * g_t / (1 - beta_1**t) + beta_1 * m_t / (1 - beta_1**t)
+                    m_bar_w = config.beta_1 * m_hat_w_t + (1 - config.beta_1) * d_weight / (1 - config.beta_1**t)
+                    m_bar_b = config.beta_1 * m_hat_b_t + (1 - config.beta_1) * d_bias / (1 - config.beta_1**t)
+
+                    weights[layer_idx] -= config.learning_rate / (np.sqrt(v_hat_w_t + config.eps)) * m_bar_w
+                    biases[layer_idx] -= config.learning_rate / (np.sqrt(v_hat_b_t + config.eps)) * m_bar_b
+
+                else:
+                    raise ValueError(f"Unknown optimizer: {config.optimizer}")
+                # Update biased first and second moment estimates
+                current_m_w = config.beta_1 * current_m_w + (1 - config.beta_1) * d_weight
+                current_v_w = config.beta_2 * current_v_w + (1 - config.beta_2) * (d_weight ** 2)
+
+                current_m_b = config.beta_1 * current_m_b + (1 - config.beta_1) * d_bias
+                current_v_b = config.beta_2 * current_v_b + (1 - config.beta_2) * (d_bias ** 2)
+
+                # Bias correction
+                m_hat_w = current_m_w / (1 - config.beta_1**t)
+                v_hat_w = current_v_w / (1 - config.beta_2**t)
+                m_hat_b = current_m_b / (1 - config.beta_1**t)
+                v_hat_b = current_v_b / (1 - config.beta_2**t)
+
+                # Update parameters
+                weights[layer_idx] -= config.learning_rate / (np.sqrt(v_hat_w + config.eps)) * m_hat_w
+                biases[layer_idx] -= config.learning_rate / (np.sqrt(v_hat_b + config.eps)) * m_hat_b
+
+                # Update the m_weights, v_weights, etc. lists
+                m_weights[layer_idx] = current_m_w
+                v_weights[layer_idx] = current_v_w
+                m_biases[layer_idx] = current_m_b
+                v_biases[layer_idx] = current_v_b
+
+
+        # --- Validation after each epoch ---
+        val_predictions = x_val_split
+        # Forward pass for validation data
+        for layer_idx in range(len(weights)):
+            val_layer_ip = np.dot(val_predictions, weights[layer_idx]) + biases[layer_idx]
+            if layer_idx == len(weights) - 1:
+                val_predictions = softmax(val_layer_ip)
+            else:
+                val_predictions = activation_func(val_layer_ip)
+
+        val_loss = cross_entropy_loss(val_predictions, y_val_split)
+        val_accuracy = np.mean(np.argmax(val_predictions, axis=1) == np.argmax(y_val_split, axis=1))
+
+        # Log metrics to W&B
+        wandb.log({
+            "epoch": epoch,
+            "train_loss": train_loss,
+            "val_loss": val_loss,
+            "val_accuracy": val_accuracy
+        })
+
+        print(f"Epoch {epoch+1}/{config.epochs}, Train Loss: {train_loss:.4f}, Val Loss: {val_loss:.4f}, Val Acc: {val_accuracy:.4f}")
+
+        # Basic Early Stopping (optional, can be more sophisticated)
+        # For simplicity, we just train for all epochs in sweep, but in a real scenario
+        # you might stop if val_loss doesn't improve for N epochs.
+        # W&B has built-in early stopping for sweeps too.
+
+    # --- Final Test Evaluation ---
+    test_predictions = test_images_flat
+    for layer_idx in range(len(weights)):
+        test_layer_ip = np.dot(test_predictions, weights[layer_idx]) + biases[layer_idx]
+        if layer_idx == len(weights) - 1:
+            test_predictions = softmax(test_layer_ip)
+        else:
+            test_predictions = activation_func(test_layer_ip)
+
+    test_loss = cross_entropy_loss(test_predictions, test_labels_reshaped)
+    test_accuracy = np.mean(np.argmax(test_predictions, axis=1) == np.argmax(test_labels_reshaped, axis=1))
+
+    wandb.log({
+        "final_test_loss": test_loss,
+        "final_test_accuracy": test_accuracy
+    })
+    print(f"Final Test Loss: {test_loss:.4f}, Final Test Accuracy: {test_accuracy:.4f}")
+
+    wandb.finish() # End the W&B run
+
+# --- 6. Weights & Biases Sweep Configuration ---
+sweep_config = {
+    'method': 'bayes',  # Bayesian search
+    'metric': {
+        'name': 'val_accuracy', # Metric to optimize
+        'goal': 'maximize'      # Goal: maximize validation accuracy
+    },
+    'parameters': {
+        'epochs': {
+            'values': [5, 10]
+        },
+        'hidden_layers': {
+            'values': [3, 4, 5]
+        },
+        'hidden_layer_size': {
+            'values': [32, 64, 128]
+        },
+        'weight_decay': {
+            'values': [0.0, 0.0005, 0.5]
+        },
+        'learning_rate': {
+            'values': [1e-3, 1e-4, 1e-5] # Added 1e-5 as it's common for Adam
+        },
+        'optimizer': {
+            'values': ['sgd', 'momentum', 'nesterov', 'rmsprop', 'adam', 'nadam']
+        },
+        'batch_size': {
+            'values': [16, 32, 64]
+        },
+        'weight_initialisation': {
+            'values': ['random', 'xavier']
+        },
+        'activation_functions': {
+            'values': ['sigmoid', 'tanh', 'relu']
+        },
+        # Optimizer-specific hyperparameters. W&B handles these intelligently.
+        # They will be included in the config for every run, but your code
+        # only uses them if the corresponding optimizer is chosen.
+        'beta_1': { # For Adam/Nadam
+            'value': 0.9
+        },
+        'beta_2': { # For Adam/Nadam
+            'value': 0.999
+        },
+        'eps': { # For Adam/Nadam/RMSprop
+            'value': 1e-8
+        },
+        'momentum_beta': { # For Momentum/Nesterov
+            'values': [0.8, 0.9, 0.95] # Common momentum values
+        },
+        'beta_rms': { # For RMSprop
+            'value': 0.99 # Common default for beta_rms (decay rate)
+        }
+    }
+}
+
+# --- 7. Run the Sweep ---
+# Create the sweep
+sweep_id = wandb.sweep(sweep_config, project="fashion-mnist-optimizer-sweep")
+
+# Run the sweep agent
+wandb.agent(sweep_id, function=train_neural_network, count=50) # Start with 50 runs, increase as needed
+
